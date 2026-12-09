@@ -1,3 +1,7 @@
+# build output, shipped through Releases instead
+*.exe
+*.pdb
+
 # user specific shortcut
 *.lnk
 
