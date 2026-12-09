@@ -2,7 +2,7 @@
 
 A tiny frosted popup that shows every image in `Pictures\Wallpapers` and sets the one you pick.
 
-One 17 KB exe, no installer, no runtime to install. It borrows .NET Framework 4.8, which ships with
+One 20 KB exe, no installer, no runtime to install. It borrows .NET Framework 4.8, which ships with
 Windows.
 
 ## What it does
@@ -12,6 +12,16 @@ Windows.
 - Click a thumbnail, or move the selection and press Enter, to apply it as a filled wallpaper.
 - Esc or clicking outside closes it with no change.
 - Thumbnails are cached, so the second open is instant.
+
+## Motion
+
+- Opens with a short fade and a 12 px rise, eased out, 150 ms.
+- Changing page slides the grid sideways, 130 ms, clipped to the grid area.
+- Closes with a 110 ms fade and a slight fall.
+- The selected tile carries a soft accent glow.
+
+There is no timer running while the panel is open. Animation stops as soon as it lands, so idle cost
+is zero.
 
 ## Keys
 
@@ -71,10 +81,15 @@ Delete the exe, the shortcut, and `%LOCALAPPDATA%\WallPopup` (thumbnail cache, r
 Measured on a 1920x1080 desktop, .NET Framework 4.8, warm start:
 
 ```
-window visible        about 270 ms after launch
+window visible        about 200 ms after launch
+fully drawn           immediately after, text and thumbnails are in the first paint
 frosted background    about 40 ms later, grabbed on a worker thread
 RAM                   under 5 MB while open, 0 when closed
 ```
+
+Text is drawn with GDI rather than GDI+. That is deliberate: creating a GDI+ `Font` costs over a
+second on a machine with a large font library, because it enumerates every installed font once per
+process. GDI has no such cost, so the first paint is immediate.
 
 The first launch after a rebuild takes longer, usually under a second, because the antivirus scans
 the fresh binary once.

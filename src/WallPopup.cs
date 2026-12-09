@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("WallPopup")]
 [assembly: System.Reflection.AssemblyCompany("ThearaGithub")]
 [assembly: System.Reflection.AssemblyCopyright("MIT License, 2026 ThearaGithub")]
-[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.2")]
+[assembly: System.Reflection.AssemblyVersion("1.0.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.3")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace WallPopup
@@ -71,6 +71,122 @@ namespace WallPopup
         }
     }
 
+    internal static class Txt
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct LOGFONT
+        {
+            public int Height;
+            public int Width;
+            public int Escapement;
+            public int Orientation;
+            public int Weight;
+            public byte Italic;
+            public byte Underline;
+            public byte StrikeOut;
+            public byte CharSetBits;
+            public byte OutPrecision;
+            public byte ClipPrecision;
+            public byte Quality;
+            public byte PitchAndFamily;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string Face;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SIZE
+        {
+            public int Cx;
+            public int Cy;
+        }
+
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateFontIndirectW(ref LOGFONT lf);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool TextOutW(IntPtr hdc, int x, int y, string s, int n);
+        [DllImport("gdi32.dll")]
+        private static extern int SetTextColor(IntPtr hdc, int color);
+        [DllImport("gdi32.dll")]
+        private static extern int SetBkMode(IntPtr hdc, int mode);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetTextExtentPoint32W(IntPtr hdc, string s, int n, out SIZE size);
+
+        private static IntPtr _bold;
+        private static IntPtr _plain;
+
+        private static IntPtr Handle(bool bold)
+        {
+            IntPtr cached = bold ? _bold : _plain;
+            if (cached != IntPtr.Zero)
+            {
+                return cached;
+            }
+            LOGFONT lf = new LOGFONT();
+            lf.Height = bold ? -17 : -13;
+            lf.Weight = bold ? 700 : 400;
+            lf.CharSetBits = 1;
+            lf.Quality = 5;
+            lf.PitchAndFamily = 0;
+            lf.Face = "Segoe UI";
+            IntPtr h = CreateFontIndirectW(ref lf);
+            if (bold)
+            {
+                _bold = h;
+            }
+            else
+            {
+                _plain = h;
+            }
+            return h;
+        }
+
+        private static int Rgb(Color c)
+        {
+            return c.R | (c.G << 8) | (c.B << 16);
+        }
+
+        public static void Draw(Graphics g, string s, bool bold, Color c, int x, int y)
+        {
+            if (s == null || s.Length == 0)
+            {
+                return;
+            }
+            IntPtr hdc = g.GetHdc();
+            try
+            {
+                IntPtr font = Handle(bold);
+                IntPtr old = SelectObject(hdc, font);
+                SetBkMode(hdc, 1);
+                SetTextColor(hdc, Rgb(c));
+                TextOutW(hdc, x, y, s, s.Length);
+                SelectObject(hdc, old);
+            }
+            finally
+            {
+                g.ReleaseHdc(hdc);
+            }
+        }
+
+        public static Size Measure(Graphics g, string s, bool bold)
+        {
+            SIZE sz;
+            IntPtr hdc = g.GetHdc();
+            try
+            {
+                IntPtr font = Handle(bold);
+                IntPtr old = SelectObject(hdc, font);
+                GetTextExtentPoint32W(hdc, s, s.Length, out sz);
+                SelectObject(hdc, old);
+            }
+            finally
+            {
+                g.ReleaseHdc(hdc);
+            }
+            return new Size(sz.Cx, sz.Cy);
+        }
+    }
     internal sealed class WallForm : Form
     {
         private const int Cols = 4;
@@ -91,6 +207,14 @@ namespace WallPopup
         private string _cacheDir;
         private Bitmap _bg;
         private System.Windows.Forms.Timer _poll;
+        private System.Windows.Forms.Timer _anim;
+        private int _animKind;
+        private int _animT;
+        private int _animDur;
+        private int _animStart;
+        private int _baseTop;
+        private int _slide;
+        private bool _closing;
         private bool _ready;
 
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
@@ -113,6 +237,9 @@ namespace WallPopup
             ClientSize = new Size(w, h);
             StartPosition = FormStartPosition.Manual;
             Bounds = ComputeBounds();
+            _baseTop = Bounds.Top;
+            Opacity = 0.55;
+            Top = _baseTop + 12;
             _bg = Shot.Peek();
 
             _cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WallPopup", "thumbs");
@@ -312,7 +439,7 @@ namespace WallPopup
             {
             }
             SystemParametersInfo(0x0014, 0, it.Path, 0x01 | 0x02);
-            Close();
+            BeginClose();
         }
 
         internal static Rectangle ComputeBounds()
@@ -441,15 +568,93 @@ namespace WallPopup
             {
                 n = _view.Count - 1;
             }
+            int before = PageStart();
             _sel = n;
+            int after = PageStart();
+            if (_ready && after != before && _slide == 0)
+            {
+                _slide = (after > before ? 1 : -1) * (Cols * CellW);
+                StartAnim(3, 130, _slide);
+                return;
+            }
             Invalidate();
         }
 
-        protected override void OnFormClosed(FormClosedEventArgs e)
+        private void StartAnim(int kind, int dur, int start)
         {
-            if (_poll != null) { _poll.Stop(); _poll.Dispose(); _poll = null; }
-            if (_bg != null) { _bg.Dispose(); _bg = null; }
-            base.OnFormClosed(e);
+            _animKind = kind;
+            _animT = 0;
+            _animDur = dur;
+            _animStart = start;
+            if (_anim == null)
+            {
+                _anim = new System.Windows.Forms.Timer();
+                _anim.Interval = 15;
+                _anim.Tick += AnimTick;
+            }
+            _anim.Start();
+        }
+
+        private void StopAnim()
+        {
+            if (_anim != null)
+            {
+                _anim.Stop();
+            }
+            _animKind = 0;
+        }
+
+        private void AnimTick(object sender, EventArgs e)
+        {
+            _animT += 15;
+            double p = _animDur <= 0 ? 1.0 : (double)_animT / (double)_animDur;
+            if (p > 1.0)
+            {
+                p = 1.0;
+            }
+            if (_animKind == 1)
+            {
+                double inEase = 1.0 - Math.Pow(1.0 - p, 3.0);
+                Opacity = 0.55 + 0.45 * inEase;
+                Top = _baseTop + (int)Math.Round((1.0 - inEase) * 12.0);
+                if (p >= 1.0)
+                {
+                    Opacity = 1.0;
+                    Top = _baseTop;
+                    StopAnim();
+                }
+            }
+            else if (_animKind == 2)
+            {
+                Opacity = 1.0 - p;
+                Top = _baseTop + (int)Math.Round(p * 10.0);
+                if (p >= 1.0)
+                {
+                    StopAnim();
+                    Close();
+                }
+            }
+            else if (_animKind == 3)
+            {
+                double ease = 1.0 - Math.Pow(1.0 - p, 3.0);
+                _slide = (int)Math.Round((double)_animStart * (1.0 - ease));
+                if (p >= 1.0)
+                {
+                    _slide = 0;
+                    StopAnim();
+                }
+                Invalidate();
+            }
+        }
+
+        private void BeginClose()
+        {
+            if (_closing)
+            {
+                return;
+            }
+            _closing = true;
+            StartAnim(2, 110, 0);
         }
 
         protected override void OnShown(EventArgs e)
@@ -485,14 +690,23 @@ namespace WallPopup
             SelectCurrent();
             Activate();
             _ready = true;
+            StartAnim(1, 150, 0);
         }
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_poll != null) { _poll.Stop(); _poll.Dispose(); _poll = null; }
+            if (_anim != null) { _anim.Stop(); _anim.Dispose(); _anim = null; }
+            if (_bg != null) { _bg.Dispose(); _bg = null; }
+            base.OnFormClosed(e);
+        }
+
 
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
             if (_ready)
             {
-                Close();
+                BeginClose();
             }
         }
 
@@ -501,7 +715,7 @@ namespace WallPopup
             base.OnKeyDown(e);
             if (e.KeyCode == Keys.Escape)
             {
-                Close();
+                BeginClose();
                 return;
             }
             if (e.KeyCode == Keys.Enter)
@@ -603,16 +817,14 @@ namespace WallPopup
                 g.DrawRectangle(edge, 0, 0, Width - 1, Height - 1);
             }
 
-            using (Font fTitle = new Font("Segoe UI", 12f, FontStyle.Bold))
-            using (Font fSmall = new Font("Segoe UI", 9f))
-            using (SolidBrush white = new SolidBrush(Color.FromArgb(235, 240, 245)))
-            using (SolidBrush dim = new SolidBrush(Color.FromArgb(140, 150, 170)))
+            Color white = Color.FromArgb(235, 240, 245);
+            Color dim = Color.FromArgb(150, 160, 180);
             using (SolidBrush cellBg = new SolidBrush(Color.FromArgb(70, 30, 32, 44)))
             {
-                g.DrawString("Wallpapers", fTitle, white, Pad, 18);
+                Txt.Draw(g, "Wallpapers", true, white, Pad, 16);
 
                 string search = _filter.Length == 0 ? "type to filter" : _filter;
-                g.DrawString(search, fSmall, _filter.Length == 0 ? dim : white, Pad + 130, 25);
+                Txt.Draw(g, search, false, _filter.Length == 0 ? dim : white, Pad + 130, 24);
 
                 int pages = (_view.Count + PerPage - 1) / PerPage;
                 if (pages < 1)
@@ -620,10 +832,13 @@ namespace WallPopup
                     pages = 1;
                 }
                 string right = (_sel / PerPage + 1).ToString() + " / " + pages.ToString() + "    " + _view.Count.ToString() + " items";
-                SizeF rs = g.MeasureString(right, fSmall);
-                g.DrawString(right, fSmall, dim, Width - Pad - rs.Width, 26);
+                Size rs = Txt.Measure(g, right, false);
+                Txt.Draw(g, right, false, dim, Width - Pad - rs.Width, 24);
 
                 int start = PageStart();
+                GraphicsState gridState = g.Save();
+                g.SetClip(new Rectangle(0, HeaderH - 8, Width, Rows * CellH + 12));
+                g.TranslateTransform(_slide, 0);
                 for (int k = 0; k < PerPage; k++)
                 {
                     int idx = start + k;
@@ -649,11 +864,18 @@ namespace WallPopup
                         else
                         {
                             string msg = it.Failed ? "unsupported" : "loading";
-                            SizeF ms = g.MeasureString(msg, fSmall);
-                            g.DrawString(msg, fSmall, dim, thumb.X + (thumb.Width - ms.Width) / 2f, thumb.Y + (thumb.Height - ms.Height) / 2f);
+                            Size ms = Txt.Measure(g, msg, false);
+                            Txt.Draw(g, msg, false, dim, thumb.X + (thumb.Width - ms.Width) / 2, thumb.Y + (thumb.Height - ms.Height) / 2);
                         }
                         if (sel)
                         {
+                            Rectangle glowRect = thumb;
+                            glowRect.Inflate(4, 4);
+                            using (GraphicsPath glowPath = RoundRect(glowRect, 13))
+                            using (Pen glow = new Pen(Color.FromArgb(70, 10, 132, 255), 3f))
+                            {
+                                g.DrawPath(glow, glowPath);
+                            }
                             using (Pen accent = new Pen(Color.FromArgb(10, 132, 255), 2f))
                             {
                                 g.DrawPath(accent, path);
@@ -661,27 +883,31 @@ namespace WallPopup
                         }
                     }
 
+                    bool isCurrent = _current != null && string.Equals(_current, it.Path, StringComparison.OrdinalIgnoreCase);
                     string label = it.Name;
-                    if (label.Length > 30)
+                    int limit = isCurrent ? 20 : 30;
+                    if (label.Length > limit)
                     {
-                        label = label.Substring(0, 29) + "...";
+                        label = label.Substring(0, limit - 1) + "...";
                     }
-                    g.DrawString(label, fSmall, sel ? white : dim, cell.X, thumb.Bottom + 6);
+                    Txt.Draw(g, label, false, sel ? white : dim, cell.X, thumb.Bottom + 6);
 
-                    if (_current != null && string.Equals(_current, it.Path, StringComparison.OrdinalIgnoreCase))
+                    if (isCurrent)
                     {
-                        SizeF cs = g.MeasureString("current", fSmall);
-                        g.DrawString("current", fSmall, dim, cell.X + ThumbW - cs.Width, thumb.Bottom + 6);
+                        Size cs = Txt.Measure(g, "current", false);
+                        Txt.Draw(g, "current", false, dim, cell.X + ThumbW - cs.Width, thumb.Bottom + 6);
                     }
                 }
+
+                g.Restore(gridState);
 
                 if (_view.Count == 0)
                 {
-                    g.DrawString("No images in Pictures\\Wallpapers", fSmall, dim, Pad, HeaderH + 40);
+                    Txt.Draw(g, "No images in Pictures\\Wallpapers", false, dim, Pad, HeaderH + 40);
                 }
 
                 string hint = "arrows move    enter apply    esc close";
-                g.DrawString(hint, fSmall, dim, Pad, Height - 28);
+                Txt.Draw(g, hint, false, dim, Pad, Height - 30);
             }
         }
     }
