@@ -7,8 +7,9 @@ Windows.
 
 ## What it does
 
-- Opens centred on screen as a single horizontal strip, four thumbnails visible, one per image in
-  the folder. The strip scrolls sideways to reach the rest.
+- Opens centred on screen as a single horizontal strip, one thumbnail per image in the folder.
+  It shows six at a time on a 1080p screen, fewer if the screen is narrow, and scrolls sideways to
+  reach the rest.
 - Background is the screen behind it, blurred and tinted, so it reads as a frosted panel.
 - Click a thumbnail, or move the selection and press Enter, to apply it as a filled wallpaper.
 - Esc or clicking outside closes it with no change.
@@ -17,7 +18,7 @@ Windows.
 ## Motion
 
 - Opens with a short fade and a 12 px rise, eased out, 150 ms.
-- The strip slides sideways when the selection leaves the visible four, 130 ms, clipped to the
+- The strip slides sideways when the selection leaves the visible tiles, 130 ms, clipped to the
   strip area.
 - Closes with a 110 ms fade and a slight fall.
 - The selected tile carries a soft accent glow.
@@ -32,7 +33,8 @@ is zero.
 | Left / Right or Up / Down | Move selection along the strip |
 | Enter | Apply wallpaper and close |
 | Esc | Close, no change |
-| Mouse wheel, PageUp / PageDown | Skip four items |
+| Two-finger horizontal swipe, Shift + wheel, wheel | Scroll the strip |
+| PageUp / PageDown | Skip six items |
 | Letters, digits, space, `-`, `_` | Filter by filename |
 | Backspace | Delete one filter character |
 
@@ -86,7 +88,7 @@ Measured on a 1920x1080 desktop, .NET Framework 4.8, warm start:
 window visible        about 200 ms after launch
 fully drawn           immediately after, text and thumbnails are in the first paint
 frosted background    about 40 ms later, grabbed on a worker thread
-RAM                   under 5 MB while open, 0 when closed
+memory                about 25 MB private while open, most of it the .NET runtime, 0 when closed
 ```
 
 Text is drawn with GDI rather than GDI+. That is deliberate: creating a GDI+ `Font` costs over a

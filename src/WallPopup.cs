@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("WallPopup")]
 [assembly: System.Reflection.AssemblyCompany("ThearaGithub")]
 [assembly: System.Reflection.AssemblyCopyright("MIT License, 2026 ThearaGithub")]
-[assembly: System.Reflection.AssemblyVersion("1.0.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.4.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.4")]
+[assembly: System.Reflection.AssemblyVersion("1.0.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.5.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.5")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace WallPopup
@@ -124,7 +124,7 @@ namespace WallPopup
                 return cached;
             }
             LOGFONT lf = new LOGFONT();
-            lf.Height = bold ? -17 : -13;
+            lf.Height = bold ? -20 : -14;
             lf.Weight = bold ? 700 : 400;
             lf.CharSetBits = 1;
             lf.Quality = 5;
@@ -189,13 +189,28 @@ namespace WallPopup
     }
     internal sealed class WallForm : Form
     {
-        private const int Cols = 4;
         private const int Pad = 20;
-        private const int HeaderH = 64;
-        private const int CellW = 240;
-        private const int CellH = 168;
-        private const int ThumbW = 220;
-        private const int ThumbH = 124;
+        private const int HeaderH = 68;
+        private const int CellW = 300;
+        private const int CellH = 203;
+        private const int ThumbW = 280;
+        private const int ThumbH = 158;
+
+        private static readonly int Cols = Columns();
+
+        private static int Columns()
+        {
+            int n = (Screen.PrimaryScreen.WorkingArea.Width - Pad * 2) / CellW;
+            if (n > 6)
+            {
+                n = 6;
+            }
+            if (n < 1)
+            {
+                n = 1;
+            }
+            return n;
+        }
 
         private readonly List<Item> _all = new List<Item>();
         private readonly List<Item> _view = new List<Item>();
@@ -213,6 +228,7 @@ namespace WallPopup
         private int _animStart;
         private int _baseTop;
         private int _slide;
+        private int _wheelAcc;
         private bool _closing;
         private bool _ready;
 
@@ -241,7 +257,7 @@ namespace WallPopup
             Top = _baseTop + 12;
             _bg = Shot.Peek();
 
-            _cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WallPopup", "thumbs");
+            _cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WallPopup", "thumbs", ThumbW.ToString() + "x" + ThumbH.ToString());
             Directory.CreateDirectory(_cacheDir);
 
             LoadWallpapers();
@@ -447,6 +463,8 @@ namespace WallPopup
             int w = Pad * 2 + Cols * CellW;
             int h = HeaderH + CellH + 44;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            w = Math.Min(w, wa.Width);
+            h = Math.Min(h, wa.Height);
             return new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
         }
 
@@ -803,7 +821,48 @@ namespace WallPopup
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            MoveSel(e.Delta > 0 ? -1 : 1);
+            bool horiz = (ModifierKeys & Keys.Shift) == Keys.Shift;
+            if (horiz)
+            {
+                ScrollBy(e.Delta);
+            }
+            else
+            {
+                MoveSel(e.Delta > 0 ? -1 : 1);
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x020E)
+            {
+                int delta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+                if (delta != 0)
+                {
+                    ScrollBy(delta);
+                }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void ScrollBy(int delta)
+        {
+            if (_slide != 0)
+            {
+                return;
+            }
+            _wheelAcc += delta;
+            while (_wheelAcc >= 120)
+            {
+                _wheelAcc -= 120;
+                MoveSel(1);
+            }
+            while (_wheelAcc <= -120)
+            {
+                _wheelAcc += 120;
+                MoveSel(-1);
+            }
         }
 
         private static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -841,15 +900,15 @@ namespace WallPopup
             Color dim = Color.FromArgb(150, 160, 180);
             using (SolidBrush cellBg = new SolidBrush(Color.FromArgb(70, 30, 32, 44)))
             {
-                Txt.Draw(g, "Wallpapers", true, white, Pad, 16);
+                Txt.Draw(g, "Wallpapers", true, white, Pad, 13);
 
                 string search = _filter.Length == 0 ? "type to filter" : _filter;
-                Txt.Draw(g, search, false, _filter.Length == 0 ? dim : white, Pad + 130, 24);
+                Txt.Draw(g, search, false, _filter.Length == 0 ? dim : white, Pad + 175, 24);
 
                 int here = _view.Count == 0 ? 0 : _sel + 1;
                 string right = here.ToString() + " / " + _view.Count.ToString() + " items";
                 Size rs = Txt.Measure(g, right, false);
-                Txt.Draw(g, right, false, dim, Width - Pad - rs.Width, 24);
+                Txt.Draw(g, right, false, dim, Width - Pad - rs.Width, 23);
 
                 GraphicsState gridState = g.Save();
                 g.SetClip(new Rectangle(0, HeaderH - 8, Width, CellH + 16));
@@ -895,7 +954,7 @@ namespace WallPopup
 
                     bool isCurrent = _current != null && string.Equals(_current, it.Path, StringComparison.OrdinalIgnoreCase);
                     string label = it.Name;
-                    int limit = isCurrent ? 20 : 30;
+                    int limit = isCurrent ? 24 : 32;
                     if (label.Length > limit)
                     {
                         label = label.Substring(0, limit - 1) + "...";
