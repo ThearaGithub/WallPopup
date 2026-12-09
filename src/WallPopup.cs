@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("WallPopup")]
 [assembly: System.Reflection.AssemblyCompany("ThearaGithub")]
 [assembly: System.Reflection.AssemblyCopyright("MIT License, 2026 ThearaGithub")]
-[assembly: System.Reflection.AssemblyVersion("1.0.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.3.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.3")]
+[assembly: System.Reflection.AssemblyVersion("1.0.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.4.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.4")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace WallPopup
@@ -190,8 +190,6 @@ namespace WallPopup
     internal sealed class WallForm : Form
     {
         private const int Cols = 4;
-        private const int Rows = 3;
-        private const int PerPage = Cols * Rows;
         private const int Pad = 20;
         private const int HeaderH = 64;
         private const int CellW = 240;
@@ -202,6 +200,7 @@ namespace WallPopup
         private readonly List<Item> _all = new List<Item>();
         private readonly List<Item> _view = new List<Item>();
         private int _sel;
+        private int _offset;
         private string _filter = "";
         private string _current;
         private string _cacheDir;
@@ -233,7 +232,7 @@ namespace WallPopup
             KeyPreview = true;
             BackColor = Color.FromArgb(18, 18, 26);
             int w = Pad * 2 + Cols * CellW;
-            int h = HeaderH + Rows * CellH + 44;
+            int h = HeaderH + CellH + 44;
             ClientSize = new Size(w, h);
             StartPosition = FormStartPosition.Manual;
             Bounds = ComputeBounds();
@@ -316,6 +315,7 @@ namespace WallPopup
             {
                 _sel = 0;
             }
+            EnsureVisible();
             Invalidate();
         }
 
@@ -445,7 +445,7 @@ namespace WallPopup
         internal static Rectangle ComputeBounds()
         {
             int w = Pad * 2 + Cols * CellW;
-            int h = HeaderH + Rows * CellH + 44;
+            int h = HeaderH + CellH + 44;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             return new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
         }
@@ -513,41 +513,61 @@ namespace WallPopup
                 if (string.Equals(_view[i].Path, _current, StringComparison.OrdinalIgnoreCase))
                 {
                     _sel = i;
+                    EnsureVisible();
                     Invalidate();
                     return;
                 }
             }
         }
 
-        private int PageStart()
+        private Rectangle CellRect(int k)
+        {
+            int col = k - _offset;
+            return new Rectangle(Pad + col * CellW, HeaderH, CellW - 8, CellH - 8);
+        }
+
+        private void ClampOffset()
+        {
+            int max = _view.Count - Cols;
+            if (max < 0)
+            {
+                max = 0;
+            }
+            if (_offset > max)
+            {
+                _offset = max;
+            }
+            if (_offset < 0)
+            {
+                _offset = 0;
+            }
+        }
+
+        private void EnsureVisible()
         {
             if (_view.Count == 0)
             {
-                return 0;
+                _offset = 0;
+                return;
             }
-            return (_sel / PerPage) * PerPage;
-        }
-
-        private static Rectangle CellRect(int k)
-        {
-            int col = k % Cols;
-            int row = k / Cols;
-            return new Rectangle(Pad + col * CellW, HeaderH + row * CellH, CellW - 8, CellH - 8);
+            if (_sel < _offset)
+            {
+                _offset = _sel;
+            }
+            else if (_sel >= _offset + Cols)
+            {
+                _offset = _sel - Cols + 1;
+            }
+            ClampOffset();
         }
 
         private int HitTest(Point p)
         {
-            int start = PageStart();
-            for (int k = 0; k < PerPage; k++)
+            for (int k = _offset; k < _view.Count && k < _offset + Cols; k++)
             {
-                int idx = start + k;
-                if (idx >= _view.Count)
-                {
-                    break;
-                }
                 if (CellRect(k).Contains(p))
                 {
-                    return idx;
+                    return k;
                 }
             }
             return -1;
@@ -568,18 +588,18 @@ namespace WallPopup
             {
                 n = _view.Count - 1;
             }
-            int before = PageStart();
+            int before = _offset;
             _sel = n;
-            int after = PageStart();
+            EnsureVisible();
+            int after = _offset;
             if (_ready && after != before && _slide == 0)
             {
-                _slide = (after > before ? 1 : -1) * (Cols * CellW);
+                _slide = (after > before ? 1 : -1) * CellW;
                 StartAnim(3, 130, _slide);
                 return;
             }
             Invalidate();
         }
-
         private void StartAnim(int kind, int dur, int start)
         {
             _animKind = kind;
@@ -728,10 +748,10 @@ namespace WallPopup
             }
             if (e.KeyCode == Keys.Left) { MoveSel(-1); e.Handled = true; return; }
             if (e.KeyCode == Keys.Right) { MoveSel(1); e.Handled = true; return; }
-            if (e.KeyCode == Keys.Up) { MoveSel(-Cols); e.Handled = true; return; }
-            if (e.KeyCode == Keys.Down) { MoveSel(Cols); e.Handled = true; return; }
-            if (e.KeyCode == Keys.PageUp) { MoveSel(-PerPage); e.Handled = true; return; }
-            if (e.KeyCode == Keys.PageDown) { MoveSel(PerPage); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Up) { MoveSel(-1); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Down) { MoveSel(1); e.Handled = true; return; }
+            if (e.KeyCode == Keys.PageUp) { MoveSel(-Cols); e.Handled = true; return; }
+            if (e.KeyCode == Keys.PageDown) { MoveSel(Cols); e.Handled = true; return; }
             if (e.KeyCode == Keys.Home) { _sel = 0; Invalidate(); e.Handled = true; return; }
             if (e.KeyCode == Keys.End) { _sel = _view.Count - 1; Invalidate(); e.Handled = true; return; }
             if (e.KeyCode == Keys.Back)
@@ -783,7 +803,7 @@ namespace WallPopup
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            MoveSel(e.Delta > 0 ? -PerPage : PerPage);
+            MoveSel(e.Delta > 0 ? -1 : 1);
         }
 
         private static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -826,28 +846,18 @@ namespace WallPopup
                 string search = _filter.Length == 0 ? "type to filter" : _filter;
                 Txt.Draw(g, search, false, _filter.Length == 0 ? dim : white, Pad + 130, 24);
 
-                int pages = (_view.Count + PerPage - 1) / PerPage;
-                if (pages < 1)
-                {
-                    pages = 1;
-                }
-                string right = (_sel / PerPage + 1).ToString() + " / " + pages.ToString() + "    " + _view.Count.ToString() + " items";
+                int here = _view.Count == 0 ? 0 : _sel + 1;
+                string right = here.ToString() + " / " + _view.Count.ToString() + " items";
                 Size rs = Txt.Measure(g, right, false);
                 Txt.Draw(g, right, false, dim, Width - Pad - rs.Width, 24);
 
-                int start = PageStart();
                 GraphicsState gridState = g.Save();
-                g.SetClip(new Rectangle(0, HeaderH - 8, Width, Rows * CellH + 12));
+                g.SetClip(new Rectangle(0, HeaderH - 8, Width, CellH + 16));
                 g.TranslateTransform(_slide, 0);
-                for (int k = 0; k < PerPage; k++)
+                for (int idx = _offset; idx < _view.Count && idx < _offset + Cols; idx++)
                 {
-                    int idx = start + k;
-                    if (idx >= _view.Count)
-                    {
-                        break;
-                    }
                     Item it = _view[idx];
-                    Rectangle cell = CellRect(k);
+                    Rectangle cell = CellRect(idx);
                     Rectangle thumb = new Rectangle(cell.X, cell.Y, ThumbW, ThumbH);
                     bool sel = idx == _sel;
 

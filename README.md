@@ -7,7 +7,8 @@ Windows.
 
 ## What it does
 
-- Opens centred on screen, 4 x 3 grid of thumbnails, one per image in the folder.
+- Opens centred on screen as a single horizontal strip, four thumbnails visible, one per image in
+  the folder. The strip scrolls sideways to reach the rest.
 - Background is the screen behind it, blurred and tinted, so it reads as a frosted panel.
 - Click a thumbnail, or move the selection and press Enter, to apply it as a filled wallpaper.
 - Esc or clicking outside closes it with no change.
@@ -16,7 +17,8 @@ Windows.
 ## Motion
 
 - Opens with a short fade and a 12 px rise, eased out, 150 ms.
-- Changing page slides the grid sideways, 130 ms, clipped to the grid area.
+- The strip slides sideways when the selection leaves the visible four, 130 ms, clipped to the
+  strip area.
 - Closes with a 110 ms fade and a slight fall.
 - The selected tile carries a soft accent glow.
 
@@ -27,10 +29,10 @@ is zero.
 
 | Key | Action |
 | --- | --- |
-| Arrows | Move selection |
+| Left / Right or Up / Down | Move selection along the strip |
 | Enter | Apply wallpaper and close |
 | Esc | Close, no change |
-| Mouse wheel, PageUp / PageDown | Previous / next page |
+| Mouse wheel, PageUp / PageDown | Skip four items |
 | Letters, digits, space, `-`, `_` | Filter by filename |
 | Backspace | Delete one filter character |
 
