@@ -5,10 +5,12 @@ A tiny frosted popup that shows every image in `Pictures\Wallpapers` and sets th
 One 20 KB exe, no installer, no runtime to install. It borrows .NET Framework 4.8, which ships with
 Windows.
 
+![WallPopup's frosted strip of wallpaper thumbnails](Preview.png)
+
 ## What it does
 
 - Opens centred on screen as a single horizontal strip, one thumbnail per image in the folder.
-  It shows six at a time on a 1080p screen, fewer if the screen is narrow, and scrolls sideways to
+  It shows five at a time on a 1080p screen, fewer if the screen is narrow, and scrolls sideways to
   reach the rest.
 - Background is the screen behind it, blurred and tinted, so it reads as a frosted panel.
 - Click a thumbnail, or move the selection and press Enter, to apply it as a filled wallpaper.
@@ -21,6 +23,10 @@ Windows.
 - The strip slides sideways when the selection leaves the visible tiles, 130 ms, clipped to the
   strip area.
 - Closes with a 110 ms fade and a slight fall.
+- Applying a wallpaper zooms the chosen thumbnail up to fill the screen (330 ms), then fades the
+  overlay away (210 ms) to reveal the new wallpaper. The popup steps aside as the zoom starts, and
+  the animation window sits at the bottom of the z-order: above the wallpaper, below your apps. It
+  never takes focus, so you can keep using whatever window is open while it plays.
 - The selected tile carries a soft accent glow.
 
 There is no timer running while the panel is open. Animation stops as soon as it lands, so idle cost

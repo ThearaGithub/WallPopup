@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("WallPopup")]
 [assembly: System.Reflection.AssemblyCompany("ThearaGithub")]
 [assembly: System.Reflection.AssemblyCopyright("MIT License, 2026 ThearaGithub")]
-[assembly: System.Reflection.AssemblyVersion("1.0.5.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.5.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.5")]
+[assembly: System.Reflection.AssemblyVersion("1.0.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.6.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.6")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace WallPopup
@@ -187,23 +187,243 @@ namespace WallPopup
             return new Size(sz.Cx, sz.Cy);
         }
     }
+    internal sealed class Zoom : Form
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SIZE
+        {
+            public int W;
+            public int H;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct BLENDFUNCTION
+        {
+            public byte Op;
+            public byte Flags;
+            public byte Alpha;
+            public byte Format;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr dst, ref POINT dstPt, ref SIZE size, IntPtr src, ref POINT srcPt, int key, ref BLENDFUNCTION blend, int flags);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, int flags);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr obj);
+
+        private const int ZoomMs = 330;
+        private const int FadeMs = 210;
+        private const int WsExLayered = 0x00080000;
+        private const int WsExNoActivate = 0x08000000;
+        private const int WsExToolWindow = 0x00000080;
+        private const int WsExTransparent = 0x00000020;
+
+        private readonly Bitmap _img;
+        private readonly Rectangle _from;
+        private readonly Rectangle _to;
+        private Bitmap _canvas;
+        private System.Windows.Forms.Timer _timer;
+        private int _elapsed;
+        private bool _fading;
+        private bool _covered;
+
+        public Action Covered;
+        public Action Finished;
+
+        public Zoom(Bitmap img, Rectangle from, Rectangle to)
+        {
+            _img = img;
+            _from = from;
+            _to = to;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = to;
+            ShowInTaskbar = false;
+            TopMost = false;
+            BackColor = Color.Black;
+            DoubleBuffered = true;
+        }
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WsExLayered | WsExNoActivate | WsExToolWindow | WsExTransparent;
+                return cp;
+            }
+        }
+
+        public void Run()
+        {
+            _canvas = new Bitmap(_to.Width, _to.Height, PixelFormat.Format32bppPArgb);
+            PaintFrame(0);
+            Show();
+            // Sit at the bottom of the z-order: above the wallpaper, below normal windows.
+            SetWindowPos(Handle, (IntPtr)1, _to.X, _to.Y, _to.Width, _to.Height, 0x0001 | 0x0002 | 0x0010);
+            _timer = new System.Windows.Forms.Timer();
+            _timer.Interval = 15;
+            _timer.Tick += Tick;
+            _timer.Start();
+        }
+
+        private static double Ease(double t)
+        {
+            double u = 1.0 - t;
+            return 1.0 - u * u * u;
+        }
+
+        private void Tick(object sender, EventArgs e)
+        {
+            _elapsed += 15;
+            if (!_fading)
+            {
+                double t = _elapsed / (double)ZoomMs;
+                if (t > 1.0)
+                {
+                    t = 1.0;
+                }
+                PaintFrame(Ease(t));
+                if (t >= 1.0)
+                {
+                    _fading = true;
+                    _elapsed = 0;
+                    if (!_covered)
+                    {
+                        _covered = true;
+                        if (Covered != null)
+                        {
+                            Covered();
+                        }
+                    }
+                    Push(255);
+                }
+                return;
+            }
+            double f = _elapsed / (double)FadeMs;
+            if (f > 1.0)
+            {
+                f = 1.0;
+            }
+            Push((int)(255.0 * (1.0 - f)));
+            if (f >= 1.0)
+            {
+                _timer.Stop();
+                Close();
+            }
+        }
+
+        private void PaintFrame(double k)
+        {
+            int x = (int)Math.Round(_from.X + (_to.X - _from.X) * k);
+            int y = (int)Math.Round(_from.Y + (_to.Y - _from.Y) * k);
+            int w = (int)Math.Round(_from.Width + (_to.Width - _from.Width) * k);
+            int h = (int)Math.Round(_from.Height + (_to.Height - _from.Height) * k);
+            Rectangle r = new Rectangle(x - _to.X, y - _to.Y, w, h);
+            using (Graphics g = Graphics.FromImage(_canvas))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.Bilinear;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(_img, r);
+            }
+            Push(255);
+        }
+
+        private void Push(int alpha)
+        {
+            if (alpha < 0)
+            {
+                alpha = 0;
+            }
+            IntPtr screen = GetDC(IntPtr.Zero);
+            IntPtr mem = CreateCompatibleDC(screen);
+            IntPtr hbmp = _canvas.GetHbitmap(Color.FromArgb(0));
+            IntPtr old = SelectObject(mem, hbmp);
+            POINT dst = new POINT();
+            dst.X = _to.X;
+            dst.Y = _to.Y;
+            SIZE size = new SIZE();
+            size.W = _to.Width;
+            size.H = _to.Height;
+            POINT src = new POINT();
+            BLENDFUNCTION blend = new BLENDFUNCTION();
+            blend.Op = 0;
+            blend.Flags = 0;
+            blend.Alpha = (byte)alpha;
+            blend.Format = 1;
+            UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, 2);
+            SelectObject(mem, old);
+            DeleteObject(hbmp);
+            DeleteDC(mem);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_timer != null)
+            {
+                _timer.Stop();
+                _timer.Dispose();
+                _timer = null;
+            }
+            if (_canvas != null)
+            {
+                _canvas.Dispose();
+                _canvas = null;
+            }
+            if (_img != null)
+            {
+                _img.Dispose();
+            }
+            base.OnFormClosed(e);
+            if (Finished != null)
+            {
+                Finished();
+            }
+        }
+    }
+
     internal sealed class WallForm : Form
     {
         private const int Pad = 20;
         private const int HeaderH = 68;
-        private const int CellW = 300;
-        private const int CellH = 203;
-        private const int ThumbW = 280;
-        private const int ThumbH = 158;
+        private const int CellW = 318;
+        private const int CellH = 214;
+        private const int ThumbW = 300;
+        private const int ThumbH = 169;
 
         private static readonly int Cols = Columns();
 
         private static int Columns()
         {
             int n = (Screen.PrimaryScreen.WorkingArea.Width - Pad * 2) / CellW;
-            if (n > 6)
+            if (n > 5)
             {
-                n = 6;
+                n = 5;
             }
             if (n < 1)
             {
@@ -229,6 +449,8 @@ namespace WallPopup
         private int _baseTop;
         private int _slide;
         private int _wheelAcc;
+        private bool _applying;
+        private Zoom _zoom;
         private bool _closing;
         private bool _ready;
 
@@ -440,6 +662,34 @@ namespace WallPopup
 
         private void Apply(Item it)
         {
+            if (_applying)
+            {
+                return;
+            }
+            _applying = true;
+            Bitmap full = Cover(it.Path);
+            if (full == null)
+            {
+                SetWallpaper(it);
+                BeginClose();
+                return;
+            }
+            Rectangle cell = CellRect(_sel);
+            Rectangle from = new Rectangle(PointToScreen(new Point(cell.X, cell.Y)), new Size(ThumbW, ThumbH));
+            _zoom = new Zoom(full, from, Screen.PrimaryScreen.Bounds);
+            _zoom.Covered = delegate
+            {
+                SetWallpaper(it);
+                Hide();
+            };
+            _zoom.Finished = delegate { Close(); };
+            // Step out of the way; the zoom plays underneath normal windows.
+            Hide();
+            _zoom.Run();
+        }
+
+        private void SetWallpaper(Item it)
+        {
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey("Control Panel\\Desktop", true))
@@ -455,7 +705,34 @@ namespace WallPopup
             {
             }
             SystemParametersInfo(0x0014, 0, it.Path, 0x01 | 0x02);
-            BeginClose();
+        }
+
+        private static Bitmap Cover(string path)
+        {
+            try
+            {
+                Rectangle scr = Screen.PrimaryScreen.Bounds;
+                int w = scr.Width;
+                int h = scr.Height;
+                using (Image src = Image.FromFile(path))
+                {
+                    Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        double s = Math.Max(w / (double)src.Width, h / (double)src.Height);
+                        int dw = (int)Math.Ceiling(src.Width * s);
+                        int dh = (int)Math.Ceiling(src.Height * s);
+                        g.DrawImage(src, new Rectangle((w - dw) / 2, (h - dh) / 2, dw, dh));
+                    }
+                    return bmp;
+                }
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         internal static Rectangle ComputeBounds()
@@ -742,6 +1019,10 @@ namespace WallPopup
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
+            if (_applying)
+            {
+                return;
+            }
             if (_ready)
             {
                 BeginClose();
@@ -751,6 +1032,10 @@ namespace WallPopup
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            if (_applying)
+            {
+                return;
+            }
             if (e.KeyCode == Keys.Escape)
             {
                 BeginClose();
