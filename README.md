@@ -1,0 +1,79 @@
+# WallPopup
+
+A tiny frosted popup that shows every image in `Pictures\Wallpapers` and sets the one you pick.
+
+One 15 KB exe, no installer, no runtime to install. It borrows .NET Framework 4.8, which ships with
+Windows.
+
+## What it does
+
+- Opens centred on screen, 4 x 3 grid of thumbnails, one per image in the folder.
+- Background is the screen behind it, blurred and tinted, so it reads as a frosted panel.
+- Click a thumbnail, or move the selection and press Enter, to apply it as a filled wallpaper.
+- Esc or clicking outside closes it with no change.
+- Thumbnails are cached, so the second open is instant.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| Arrows | Move selection |
+| Enter | Apply wallpaper and close |
+| Esc | Close, no change |
+| Mouse wheel, PageUp / PageDown | Previous / next page |
+| Letters, digits, space, `-`, `_` | Filter by filename |
+| Backspace | Delete one filter character |
+
+Clicking a thumbnail applies it. Clicking outside the panel closes it.
+
+## Files
+
+```
+src/WallPopup.cs        the whole app, one file
+build.ps1               compiles it with the .NET Framework compiler
+WallPopup.exe           built output (not tracked, see Releases)
+```
+
+## Build
+
+```powershell
+.\build.ps1
+```
+
+Uses `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`. No Visual Studio, MSBuild or NuGet.
+
+## Hotkey
+
+Windows only assigns a shortcut hotkey to shortcuts that live on the Desktop or in the Start Menu,
+so keep the `.lnk` on the Desktop and point it at the exe:
+
+```powershell
+$sh = New-Object -ComObject WScript.Shell
+$s = $sh.CreateShortcut("$env:USERPROFILE\Desktop\Wallpapers.lnk")
+$s.TargetPath = "C:\path\to\WallPopup.exe"
+$s.Hotkey = "Ctrl+Alt+W"
+$s.Save()
+```
+
+A shortcut inside a subfolder of the Desktop does not register the hotkey.
+
+## Wallpaper folder
+
+Hardcoded to `%USERPROFILE%\Pictures\Wallpapers`, searched recursively. Supported: `.jpg`, `.jpeg`,
+`.png`, `.bmp`, `.gif`.
+
+## Uninstall
+
+Delete the exe, the shortcut, and `%LOCALAPPDATA%\WallPopup` (thumbnail cache, regenerated at will).
+
+## Notes
+
+- Applying sets the wallpaper style to fill (`WallpaperStyle = 10`) because that is the only style
+  the picker offers.
+- The frosted background is a screenshot of the desktop taken when the popup opens, blurred and
+  tinted. It is frozen, not live.
+- Right-to-left layouts and vertical taskbars are not handled.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

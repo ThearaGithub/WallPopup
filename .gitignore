@@ -1,0 +1,10 @@
+# build output, shipped through Releases instead
+*.exe
+*.pdb
+
+# user specific shortcut
+*.lnk
+
+# keep the folder clean
+Thumbs.db
+desktop.ini
