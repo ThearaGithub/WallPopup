@@ -8,8 +8,10 @@ if (-not (Test-Path $csc)) {
 
 $src = Join-Path $PSScriptRoot 'src\WallPopup.cs'
 $out = Join-Path $PSScriptRoot 'WallPopup.exe'
+$manifest = Join-Path $PSScriptRoot 'app.manifest'
 
 & $csc /nologo /target:winexe /optimize+ /out:$out `
+    /win32manifest:$manifest `
     /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $src
 
 if ($LASTEXITCODE -ne 0) {

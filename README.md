@@ -66,6 +66,31 @@ Hardcoded to `%USERPROFILE%\Pictures\Wallpapers`, searched recursively. Supporte
 
 Delete the exe, the shortcut, and `%LOCALAPPDATA%\WallPopup` (thumbnail cache, regenerated at will).
 
+## Antivirus
+
+Small unsigned .NET exes get flagged by heuristic engines. Expect a handful of hits on VirusTotal
+while Microsoft Defender, and every engine that actually runs the file, report it clean.
+
+Why it happens:
+
+- no code signing certificate (an OV certificate costs a few hundred a year)
+- the program touches three things heuristics dislike: it reads the screen (`CopyFromScreen` for
+  the frosted background), it writes the wallpaper registry values, and it is tiny and unpadded
+- engines that flag by reputation have never seen the file before
+
+What can be checked instead of trusting a score:
+
+```powershell
+Get-FileHash .\WallPopup.exe -Algorithm SHA256
+```
+
+The hash of every release asset is published in the release notes. If yours matches, the file is
+the one built from `src/WallPopup.cs` in this repository.
+
+False positives can be reported to Microsoft at
+<https://www.microsoft.com/en-us/wdsi/filesubmission>, and to individual vendors from the
+VirusTotal report page ("Submit to vendor" under each detection).
+
 ## Notes
 
 - Applying sets the wallpaper style to fill (`WallpaperStyle = 10`) because that is the only style

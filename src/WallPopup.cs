@@ -12,6 +12,16 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: System.Reflection.AssemblyTitle("WallPopup")]
+[assembly: System.Reflection.AssemblyDescription("Frosted wallpaper picker")]
+[assembly: System.Reflection.AssemblyProduct("WallPopup")]
+[assembly: System.Reflection.AssemblyCompany("ThearaGithub")]
+[assembly: System.Reflection.AssemblyCopyright("MIT License, 2026 ThearaGithub")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.1")]
+[assembly: System.Runtime.InteropServices.ComVisible(false)]
+
 namespace WallPopup
 {
     internal sealed class Item
