@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("WallPopup")]
 [assembly: System.Reflection.AssemblyCompany("ThearaGithub")]
 [assembly: System.Reflection.AssemblyCopyright("MIT License, 2026 ThearaGithub")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.1")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.2")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace WallPopup
@@ -31,6 +31,44 @@ namespace WallPopup
         public string Key;
         public Bitmap Thumb;
         public bool Failed;
+    }
+
+    internal static class Shot
+    {
+        private static readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
+        private static Rectangle _rect;
+        private static Bitmap _bmp;
+
+        public static void Start(Rectangle r)
+        {
+            _rect = r;
+            Thread t = new Thread(Run);
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private static void Run()
+        {
+            try
+            {
+                _bmp = WallForm.CaptureBackdrop(_rect);
+            }
+            catch
+            {
+            }
+            Done.Set();
+        }
+
+        public static Bitmap Peek()
+        {
+            return Done.IsSet ? _bmp : null;
+        }
+
+        public static Bitmap Take(int ms)
+        {
+            Done.Wait(ms);
+            return _bmp;
+        }
     }
 
     internal sealed class WallForm : Form
@@ -52,6 +90,7 @@ namespace WallPopup
         private string _current;
         private string _cacheDir;
         private Bitmap _bg;
+        private System.Windows.Forms.Timer _poll;
         private bool _ready;
 
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
@@ -73,9 +112,8 @@ namespace WallPopup
             int h = HeaderH + Rows * CellH + 44;
             ClientSize = new Size(w, h);
             StartPosition = FormStartPosition.Manual;
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Bounds = new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
-            _bg = CaptureBackdrop(Bounds);
+            Bounds = ComputeBounds();
+            _bg = Shot.Peek();
 
             _cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WallPopup", "thumbs");
             Directory.CreateDirectory(_cacheDir);
@@ -277,7 +315,15 @@ namespace WallPopup
             Close();
         }
 
-        private static Bitmap CaptureBackdrop(Rectangle r)
+        internal static Rectangle ComputeBounds()
+        {
+            int w = Pad * 2 + Cols * CellW;
+            int h = HeaderH + Rows * CellH + 44;
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            return new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
+        }
+
+        internal static Bitmap CaptureBackdrop(Rectangle r)
         {
             Bitmap small = null;
             try
@@ -288,27 +334,35 @@ namespace WallPopup
                 {
                     return null;
                 }
-                int sw = Math.Max(1, r.Width / 10);
-                int sh = Math.Max(1, r.Height / 10);
+                int mw = Math.Max(1, r.Width / 3);
+                int mh = Math.Max(1, r.Height / 3);
+                int sw = Math.Max(1, mw / 3);
+                int sh = Math.Max(1, mh / 3);
                 using (Bitmap full = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb))
                 {
                     using (Graphics g = Graphics.FromImage(full))
                     {
                         g.CopyFromScreen(r.X, r.Y, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
                     }
-                    small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
-                    using (Graphics g = Graphics.FromImage(small))
+                    using (Bitmap mid = new Bitmap(mw, mh, PixelFormat.Format32bppArgb))
                     {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.DrawImage(full, new Rectangle(0, 0, sw, sh));
+                        using (Graphics g = Graphics.FromImage(mid))
+                        {
+                            g.InterpolationMode = InterpolationMode.Bilinear;
+                            g.DrawImage(full, new Rectangle(0, 0, mw, mh));
+                        }
+                        small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
+                        using (Graphics g = Graphics.FromImage(small))
+                        {
+                            g.InterpolationMode = InterpolationMode.Bilinear;
+                            g.DrawImage(mid, new Rectangle(0, 0, sw, sh));
+                        }
                     }
                 }
                 Bitmap blur = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb);
                 using (Graphics g = Graphics.FromImage(blur))
                 {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.InterpolationMode = InterpolationMode.Bilinear;
                     g.DrawImage(small, new Rectangle(0, 0, r.Width, r.Height));
                 }
                 small.Dispose();
@@ -393,6 +447,7 @@ namespace WallPopup
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (_poll != null) { _poll.Stop(); _poll.Dispose(); _poll = null; }
             if (_bg != null) { _bg.Dispose(); _bg = null; }
             base.OnFormClosed(e);
         }
@@ -400,6 +455,25 @@ namespace WallPopup
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if (_bg == null)
+            {
+                _poll = new System.Windows.Forms.Timer();
+                _poll.Interval = 15;
+                _poll.Tick += delegate
+                {
+                    Bitmap b = Shot.Peek();
+                    if (b == null)
+                    {
+                        return;
+                    }
+                    _bg = b;
+                    _poll.Stop();
+                    _poll.Dispose();
+                    _poll = null;
+                    Invalidate();
+                };
+                _poll.Start();
+            }
             try
             {
                 int round = 2;
@@ -621,15 +695,25 @@ namespace WallPopup
         private static void Main()
         {
             try
-                {
-                    SetProcessDPIAware();
+            {
+                SetProcessDPIAware();
             }
             catch
             {
             }
+            Shot.Start(WallForm.ComputeBounds());
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            try { Application.Run(new WallForm()); } catch (Exception ex) { File.AppendAllText(Path.Combine(Path.GetTempPath(), "wallpopup.log"), "FATAL " + ex.ToString() + Environment.NewLine); throw; }
+            try
+            {
+                WallForm wf = new WallForm();
+                Application.Run(wf);
+            }
+            catch (Exception ex)
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "wallpopup.log"), "FATAL " + ex.ToString() + Environment.NewLine);
+                throw;
+            }
         }
     }
 }

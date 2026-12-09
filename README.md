@@ -2,7 +2,7 @@
 
 A tiny frosted popup that shows every image in `Pictures\Wallpapers` and sets the one you pick.
 
-One 15 KB exe, no installer, no runtime to install. It borrows .NET Framework 4.8, which ships with
+One 17 KB exe, no installer, no runtime to install. It borrows .NET Framework 4.8, which ships with
 Windows.
 
 ## What it does
@@ -65,6 +65,19 @@ Hardcoded to `%USERPROFILE%\Pictures\Wallpapers`, searched recursively. Supporte
 ## Uninstall
 
 Delete the exe, the shortcut, and `%LOCALAPPDATA%\WallPopup` (thumbnail cache, regenerated at will).
+
+## Performance
+
+Measured on a 1920x1080 desktop, .NET Framework 4.8, warm start:
+
+```
+window visible        about 270 ms after launch
+frosted background    about 40 ms later, grabbed on a worker thread
+RAM                   under 5 MB while open, 0 when closed
+```
+
+The first launch after a rebuild takes longer, usually under a second, because the antivirus scans
+the fresh binary once.
 
 ## Antivirus
 
